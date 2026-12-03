@@ -13,8 +13,6 @@ on:
         description: "Rebuild dashboard and resend Telegram even if no new data"
         type: boolean
         default: false
-  push:
-    branches: [nse-oi-dashboard]
 
 permissions:
   contents: write
@@ -47,7 +45,6 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          SEND_TELEGRAM: ${{ github.event_name == 'push' && '0' || '1' }}
         run: python tools/nse/build_dashboard.py
 
       - name: Commit and push

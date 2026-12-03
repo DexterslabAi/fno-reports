@@ -118,8 +118,8 @@ function render(i) {
     card(p.name, fmt(c.spot, 2), `${signed(c.spot_chg, 2)} (${signed(c.spot_chg_pct, 2)}%)`, cls(c.spot_chg)) +
     card('PCR (near expiry)', fmt(c.pcr_near, 2), pcrDelta) +
     card('Max pain', fmt(c.max_pain), `${signed(c.max_pain - c.spot)} vs spot`) +
-    card('Call wall', fmt(c.call_wall), 'highest call OI') +
-    card('Put wall', fmt(c.put_wall), 'highest put OI') +
+    card('Call wall', fmt(c.call_wall), 'highest call OI near ATM') +
+    card('Put wall', fmt(c.put_wall), 'highest put OI near ATM') +
     card('Expiry', c.expiry, `${c.days_left} day(s) left`) +
     card('Futures', c.fut_buildup, `premium ${signed(c.fut_premium, 1)} · OI chg ${signed(c.fut_oi_chg)}`, fbCls);
 
