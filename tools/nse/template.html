@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NSE Index OI Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<style>
+  :root {
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --line: #2a2a2a;
+    --put: #338ced; --call: #e76624; --spot: #9887ef; --pain: #d28e05; --pcr: #00a888;
+    --up: #53c556; --down: #eb6263;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         font-variant-numeric: tabular-nums; }
+  header { padding: 20px 20px 8px; max-width: 1280px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; font-weight: 600; }
+  .sub { color: var(--ink-2); font-size: 13px; }
+  .sub a { color: var(--ink-2); }
+  main { max-width: 1280px; margin: 0 auto; padding: 0 20px 40px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0 16px; }
+  .tabs button { background: var(--surface); color: var(--ink-2); border: 1px solid var(--line);
+                 border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--ink-2); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card .k { color: var(--ink-2); font-size: 12px; }
+  .card .v { font-size: 20px; font-weight: 600; margin-top: 2px; }
+  .card .d { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 12px 4px; margin-bottom: 14px; }
+  .panel h2 { font-size: 14px; font-weight: 600; margin: 2px 4px 2px; }
+  .panel p { color: var(--ink-2); font-size: 12px; margin: 0 4px 6px; }
+  .chart { width: 100%; height: 340px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 8px; }
+  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--ink-2); font-weight: 500; }
+  .tag { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  footer { color: var(--ink-2); font-size: 12px; max-width: 1280px; margin: 0 auto; padding: 0 20px 30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>NSE Index OI Dashboard</h1>
+  <div class="sub">End-of-day data for <b id="asof">__ASOF__</b> · generated __GENERATED__ · <a href="../">Scanner reports</a></div>
+</header>
+<main>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="cards" id="cards"></div>
+  <div class="panel">
+    <h2>Open interest by strike, nearest expiry (strikes around ATM)</h2>
+    <p>Large call OI above spot often acts as resistance (call wall); large put OI below spot as support (put wall).</p>
+    <div class="chart" id="oi"></div>
+  </div>
+  <div class="panel">
+    <h2>Change in open interest today</h2>
+    <p>Where writers added (positive) or closed (negative) positions in the last session.</p>
+    <div class="chart" id="oichg"></div>
+  </div>
+  <div class="grid2">
+    <div class="panel">
+      <h2>Put-call ratio, nearest expiry</h2>
+      <p>Above 1: more put OI than call OI. Watch the trend, not one day.</p>
+      <div class="chart" id="pcr"></div>
+    </div>
+    <div class="panel">
+      <h2>Spot close vs max pain</h2>
+      <p>Max pain: the strike where option buyers lose the most at expiry.</p>
+      <div class="chart" id="spot"></div>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Biggest OI additions, nearest expiry</h2>
+    <table id="adds"></table>
+  </div>
+</main>
+<footer>Source: NSE F&amp;O bhavcopy via jugaad-data. Educational only, not investment advice. Futures build-up uses the near-month future's price change and OI change.</footer>
+<script>
+const DATA = __DATA__;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = { put: css('--put'), call: css('--call'), spot: css('--spot'), pain: css('--pain'), pcr: css('--pcr'),
+            ink: css('--ink'), ink2: css('--ink-2'), grid: css('--grid'), axis: css('--axis'), surface: css('--surface') };
+const fmt = (v, d = 0) => v == null ? '–' : Number(v).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+const signed = (v, d = 0) => v == null ? '–' : (v >= 0 ? '+' : '') + fmt(v, d);
+const cls = v => v == null ? '' : (v >= 0 ? 'up' : 'down');
+
+const baseLayout = (extra = {}) => Object.assign({
+  paper_bgcolor: C.surface, plot_bgcolor: C.surface, font: { color: C.ink2, size: 12 },
+  margin: { l: 56, r: 12, t: 24, b: 70 }, hovermode: 'x unified',
+  hoverlabel: { bgcolor: '#0b0b0b', bordercolor: C.axis, font: { color: C.ink } },
+  legend: { orientation: 'h', y: -0.18, yanchor: 'top', x: 0, font: { color: C.ink2 } },
+  xaxis: { gridcolor: C.grid, linecolor: C.axis, zeroline: false },
+  yaxis: { gridcolor: C.grid, linecolor: C.axis, zerolinecolor: C.axis },
+}, extra);
+const cfg = { displayModeBar: false, responsive: true };
+const vline = (x, color, label) => ({ type: 'line', x0: x, x1: x, yref: 'paper', y0: 0, y1: 1,
+  line: { color, width: 2, dash: 'dot' } });
+const vlabel = (x, color, label, side = 'center') => ({ x, yref: 'paper', y: 1, text: label, showarrow: false,
+  font: { color, size: 11 }, yanchor: 'bottom', xanchor: side, bgcolor: C.surface });
+
+function card(k, v, d = '', dcls = '') {
+  return `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="d ${dcls}">${d}</div></div>`;
+}
+
+function render(i) {
+  current = i;
+  const p = DATA[i], c = p.cards, ch = p.chain, h = p.history;
+  document.querySelectorAll('.tabs button').forEach((b, j) => b.setAttribute('aria-selected', j === i));
+  const pcrDelta = c.pcr_prev == null ? '' : `prev ${fmt(c.pcr_prev, 2)}`;
+  const fbCls = /Long build|Short cover/.test(c.fut_buildup) ? 'up' : (/Short build|Long unw/.test(c.fut_buildup) ? 'down' : '');
+  document.getElementById('cards').innerHTML =
+    card(p.name, fmt(c.spot, 2), `${signed(c.spot_chg, 2)} (${signed(c.spot_chg_pct, 2)}%)`, cls(c.spot_chg)) +
+    card('PCR (near expiry)', fmt(c.pcr_near, 2), pcrDelta) +
+    card('Max pain', fmt(c.max_pain), `${signed(c.max_pain - c.spot)} vs spot`) +
+    card('Call wall', fmt(c.call_wall), 'highest call OI') +
+    card('Put wall', fmt(c.put_wall), 'highest put OI') +
+    card('Expiry', c.expiry, `${c.days_left} day(s) left`) +
+    card('Futures', c.fut_buildup, `premium ${signed(c.fut_premium, 1)} · OI chg ${signed(c.fut_oi_chg)}`, fbCls);
+
+  const narrow = window.innerWidth < 700, side = narrow ? 8 : 15;
+  const atm = ch.strikes.reduce((b, k, j) => Math.abs(k - c.spot) < Math.abs(ch.strikes[b] - c.spot) ? j : b, 0);
+  const lo = Math.max(0, atm - side), hi = atm + side + 1;
+  const cut = a => a.slice(lo, hi);
+  const x = cut(ch.strikes);
+  const shapes = [vline(c.spot, C.ink), vline(c.max_pain, C.pain)];
+  const painRight = c.max_pain >= c.spot;
+  const notes = [vlabel(c.spot, C.ink, 'Spot ' + fmt(c.spot), painRight ? 'right' : 'left'),
+                 vlabel(c.max_pain, C.pain, 'Max pain', painRight ? 'left' : 'right')];
+  const bar = (y, name, color) => ({ type: 'bar', x, y, name, marker: { color, line: { width: 0 } },
+    hovertemplate: `${name}: %{y:,.0f}<extra></extra>` });
+  Plotly.react('oi', [bar(cut(ch.ce_oi), 'Call OI', C.call), bar(cut(ch.pe_oi), 'Put OI', C.put)],
+    baseLayout({ barmode: 'group', bargap: 0.25, bargroupgap: 0.08, shapes, annotations: notes,
+                 xaxis: { gridcolor: C.grid, linecolor: C.axis }, yaxis: { gridcolor: C.grid, title: 'Contracts' } }), cfg);
+  Plotly.react('oichg', [bar(cut(ch.ce_chg), 'Call OI change', C.call), bar(cut(ch.pe_chg), 'Put OI change', C.put)],
+    baseLayout({ barmode: 'group', bargap: 0.25, bargroupgap: 0.08, shapes: [vline(c.spot, C.ink)],
+                 annotations: [vlabel(c.spot, C.ink, 'Spot')],
+                 xaxis: { gridcolor: C.grid, linecolor: C.axis }, yaxis: { gridcolor: C.grid, zerolinecolor: C.axis, title: 'Contracts' } }), cfg);
+  const line = (y, name, color, dash) => ({ type: 'scatter', mode: 'lines', x: h.date, y, name,
+    line: { color, width: 2, dash: dash || 'solid' }, hovertemplate: `${name}: %{y:,.2f}<extra></extra>` });
+  Plotly.react('pcr', [line(h.pcr, 'PCR', C.pcr)],
+    baseLayout({ xaxis: { gridcolor: C.grid, linecolor: C.axis, rangebreaks: [{ bounds: ['sat', 'mon'] }] }, showlegend: false, margin: { l: 56, r: 12, t: 24, b: 40 }, shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1,
+                 line: { color: C.axis, width: 1, dash: 'dash' } }] }), cfg);
+  Plotly.react('spot', [line(h.spot, 'Spot close', C.spot), line(h.max_pain, 'Max pain', C.pain, 'dot')],
+    baseLayout({ xaxis: { gridcolor: C.grid, linecolor: C.axis, rangebreaks: [{ bounds: ['sat', 'mon'] }] }, }), cfg);
+
+  const rows = p.adds.map(a => `<tr><td><span class="tag" style="background:${a.opt === 'CE' ? C.call : C.put}"></span>${fmt(a.strike)} ${a.opt}</td>
+    <td>${fmt(a.oi)}</td><td class="${cls(a.oi_chg)}">${signed(a.oi_chg)}</td><td>${fmt(a.close, 2)}</td></tr>`).join('');
+  document.getElementById('adds').innerHTML = `<tr><th>Strike</th><th>Open interest</th><th>Change</th><th>Premium close</th></tr>${rows}`;
+}
+
+let current = 0, rt;
+window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => render(current), 250); });
+const tabs = document.getElementById('tabs');
+DATA.forEach((p, i) => {
+  const b = document.createElement('button');
+  b.textContent = p.name; b.setAttribute('role', 'tab'); b.onclick = () => render(i);
+  tabs.appendChild(b);
+});
+if (DATA.length) render(0);
+</script>
+</body>
+</html>
