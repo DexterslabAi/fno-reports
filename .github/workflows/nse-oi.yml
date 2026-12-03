@@ -34,8 +34,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: tools/nse/requirements.txt
 
-      - run: pip install -q jugaad-data pandas requests
+      - run: pip install -q -r tools/nse/requirements.txt
 
       - name: Collect NSE end-of-day data
         id: collect
